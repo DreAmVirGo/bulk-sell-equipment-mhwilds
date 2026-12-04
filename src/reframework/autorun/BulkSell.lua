@@ -24,7 +24,7 @@ local ui = require("BulkSell.ui")
 
 local T = lang.T
 
-local VERSION = "0.4.1-live-import"
+local VERSION = "0.4.1-live-import-picker"
 local FRAME_BUDGET = 0.004       -- seconds of work per game frame
 local CONFIRM_SECONDS = 20
 local ANALYSE_DELAY = 0.25       -- settings and ticks are applied after this pause
@@ -77,6 +77,7 @@ local state = {
     stars = nil,          -- the stars Bulk Sell added, for the current save slot
     star_confirm = nil,   -- a pending star job: { kind, keys, want, revision }
     star_run = nil,       -- progress and result of the last star job
+    import_files = nil,   -- nil before the picker opens, false if fs.glob is unavailable
     import_result = nil,  -- preview bound to the revision of its fresh scan
     export_result = nil,  -- what the last export did
     seen = nil,           -- box contents at the last scan, for new arrivals
@@ -736,27 +737,45 @@ local function prepare_sale(scan, chosen, trigger)
     }
 end
 
-local function read_import_job(mode, language)
+local function read_import_job(mode, language, path)
     local csv_path = "BulkSell/" .. mode .. ".csv"
     local txt_path = "BulkSell/" .. mode .. ".txt"
     if type(fs) ~= "table" or type(fs.read) ~= "function" then
         state.import_result = { error = T("import_fs") }
         return
     end
-    local csv_ok, csv = pcall(fs.read, csv_path)
-    local txt_ok, txt = pcall(fs.read, txt_path)
-    if not csv_ok or not txt_ok then
-        state.import_result = { error = T("import_read_error") }
-        return
+    local format, content
+    if path then
+        local kind
+        kind, format = list_import.file_kind(path)
+        if kind ~= mode then
+            state.import_result = { error = T("import_invalid_file") }
+            return
+        end
+        local ok
+        ok, content = pcall(fs.read, path)
+        if not ok or type(content) ~= "string" or content == "" then
+            state.import_result = { error = T("import_file_unreadable", path) }
+            return
+        end
+    else
+        -- Older REFramework versions can still read the conventional names without fs.glob.
+        local csv_ok, csv = pcall(fs.read, csv_path)
+        local txt_ok, txt = pcall(fs.read, txt_path)
+        if not csv_ok or not txt_ok then
+            state.import_result = { error = T("import_read_error") }
+            return
+        end
+        local has_csv = type(csv) == "string" and csv ~= ""
+        local has_txt = type(txt) == "string" and txt ~= ""
+        if has_csv == has_txt then
+            state.import_result = { error = T(has_csv and "import_two_files" or "import_no_file", mode, mode) }
+            return
+        end
+        format, content = has_csv and "csv" or "txt", has_csv and csv or txt
+        path = has_csv and csv_path or txt_path
     end
-    local has_csv = type(csv) == "string" and csv ~= ""
-    local has_txt = type(txt) == "string" and txt ~= ""
-    if has_csv == has_txt then
-        state.import_result = { error = T(has_csv and "import_two_files" or "import_no_file", mode, mode) }
-        return
-    end
-    local format = has_csv and "csv" or "txt"
-    local rows, err = list_import.parse(has_csv and csv or txt, format, coroutine.yield)
+    local rows, err = list_import.parse(content, format, coroutine.yield)
     if not rows then
         state.import_result = { error = err }
         return
@@ -770,7 +789,7 @@ local function read_import_job(mode, language)
     local names = language and export_names(scan.charms, language, coroutine.yield) or nil
     local result = list_import.match(rows, scan.charms, state.skill_names, names, mode, scan.options.picks,
         format, coroutine.yield)
-    result.revision = scan.revision
+    result.revision, result.path = scan.revision, path
     state.import_result = result
 end
 
@@ -798,6 +817,7 @@ local function review_import_sale(scan, plan)
             ignore = options.ignore_skills },
     }
     prepare_sale(sale_scan, chosen, "list import")
+    if state.confirm then state.confirm.import_path = plan.path end
 end
 
 local actions = {
@@ -810,12 +830,16 @@ local actions = {
         if not state.job then start("scan", scan_job) end
     end,
     analyse = request_analysis,
-    open_import = function(mode, language)
+    refresh_imports = function()
+        state.import_files = list_import.discover() or false
+        state.import_result = nil
+    end,
+    open_import = function(mode, language, path)
         if (mode ~= "keep" and mode ~= "sell") or state.job or state.confirm or state.star_confirm
             or state.menu_reason then return end
         state.import_result = nil
         local selected = EXPORT_LANGUAGES[language] or EXPORT_LANGUAGES[1]
-        start("import", function() read_import_job(mode, selected[2]) end)
+        start("import", function() read_import_job(mode, selected[2], path) end)
     end,
     apply_import = function()
         local plan, scan = state.import_result, state.scan
@@ -824,7 +848,7 @@ local actions = {
             or state.block_reason or state.menu_reason then return end
         if plan.mode == "keep" then
             if not state.stars or state.stars.blocked then return end
-            state.star_confirm = { kind = "import_keep", keys = plan.keys, want = true, revision = scan.revision }
+            state.star_confirm = { kind = "import_keep", keys = plan.keys, want = true, revision = scan.revision, path = plan.path }
         elseif #plan.missing == 0 then
             start("import_review", function() review_import_sale(scan, plan) end)
         end

@@ -1,7 +1,40 @@
--- Imports explicit Keep/Sell lists. No editor, game objects or file I/O here.
+-- List discovery, parsing and matching for explicit Keep/Sell imports.
 local export = require("BulkSell.export")
 local T = require("BulkSell.lang").T
 local importer = {}
+
+-- Normalize separators from fs.glob and accept only immediate children of these folders.
+function importer.file_kind(path)
+    local lower = path:lower()
+    local name = lower:match("^bulksell/import/([^/]+)$") or lower:match("^bulksell/([^/]+)$")
+    if not name then return nil end
+    local format = name:match("%.(%a+)$")
+    if format ~= "csv" and format ~= "txt" then return nil end
+    local stem = name:sub(1, -#format - 2)
+    local keep, sell = stem:find("keep", 1, true), stem:find("sell", 1, true)
+    if (not keep) == (not sell) then return nil end
+    return keep and "keep" or "sell", format
+end
+
+function importer.discover()
+    if type(fs) ~= "table" or type(fs.glob) ~= "function" then return nil end
+    local ok, matches = pcall(fs.glob, [[^BulkSell[\\/].*$]])
+    if not ok or type(matches) ~= "table" then return nil end
+    local lists = { keep = {}, sell = {} }
+    local seen = {}
+    for _, match in ipairs(matches) do
+        local path = match:gsub("\\", "/")
+        local mode = importer.file_kind(path)
+        local key = path:lower()
+        if mode and not seen[key] then
+            lists[mode][#lists[mode] + 1], seen[key] = path, true
+        end
+    end
+    for _, paths in pairs(lists) do
+        table.sort(paths, function(a, b) return a:lower() < b:lower() end)
+    end
+    return lists
+end
 
 local function integer(text, lo, hi)
     if type(text) ~= "string" or not text:match("^%d+$") then return nil end

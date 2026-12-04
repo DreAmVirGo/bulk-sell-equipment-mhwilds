@@ -1207,16 +1207,28 @@ T.actions.mark({ T.state.scan.by_key[12] }, "sell")
 frames()
 
 local keep = export.wikidb({ T.state.scan.by_key[13] }, T.state.skill_names)
-env.raw["BulkSell/keep.txt"] = keep
-env.draw({ "Read Keep list##BulkSellReadKeep" })
+local other = export.wikidb({ T.state.scan.by_key[12] }, T.state.skill_names)
+env.raw["BulkSell/keep.txt"] = other
+env.raw["BulkSell/import/KEEP-182.TXT"] = keep
+env.raw["BulkSell/import/keepsell.txt"] = other
+env.raw["BulkSell/import/sub/keep-nested.txt"] = other
+env.raw["BulkSell/export/keep-export.txt"] = other
+env.draw({ "Refresh file list##BulkSellRefreshImports" })
+local keep_file = "Keep file##BulkSellImportFilekeep"
+eq(#env.combos[keep_file], 3, "only eligible Keep files appear, plus the chooser")
+eq(env.combos[keep_file][2], "import/KEEP-182.TXT", "mixed-case file in the import folder")
+eq(env.combos[keep_file][3], "keep.txt", "old path remains available")
+eq(env.buttons["Read Keep list##BulkSellReadKeep"], nil, "multiple files require a selection")
+env.draw({ "Read Keep list##BulkSellReadKeep" }, { [keep_file] = 2 })
 frames()
+eq(T.state.import_result.path, "BulkSell/import/KEEP-182.TXT", "reads the explicitly selected file")
 eq(T.state.import_result.keys[1], 13, "TXT matched")
 eq(at(13).values.FreeVal4, 0, "reading does not star")
 env.draw({ "Star matched items (1)...##BulkSellApplyImport" })
 env.draw({ "Yes##BulkSellImportYes" })
 frames()
 eq(at(13).values.FreeVal4, 1, "Keep import stars the item")
-T.actions.open_import("keep")
+T.actions.open_import("keep", nil, "BulkSell/import/KEEP-182.TXT")
 frames()
 eq(T.state.import_result.already, 1, "already starred")
 
@@ -1230,13 +1242,19 @@ eq(#T.state.import_result.missing, 1, "stale Box cannot target another talisman"
 T.actions.apply_import()
 eq(T.state.confirm, nil, "an unmatched sell row prevents review")
 env.raw["BulkSell/sell.csv"] = csv
-env.draw({ "Read Sell list##BulkSellReadSell" })
+env.raw["BulkSell/import/sell-other.csv"] = csv:gsub("\r\n10,", "\r\n12,")
+local sell_file = "Sell file##BulkSellImportFilesell"
+env.draw({ "Refresh file list##BulkSellRefreshImports" })
+eq(T.state.import_result, nil, "refresh discards the last preview")
+eq(#env.combos[sell_file], 3, "refresh sees a newly copied Sell file")
+env.draw({ "Read Sell list##BulkSellReadSell" }, { [sell_file] = 3 })
 frames()
 eq(T.state.import_result.protected, 1, "starred talisman is protected")
 eq(T.state.import_result.keys[1], 10, "replaced CSV read without reload")
 env.draw({ "Review imported sale only (1)...##BulkSellApplyImport" })
 frames()
 eq(T.state.confirm.count, 1, "existing Sell picks are excluded from the import")
+eq(T.state.confirm.import_path, "BulkSell/sell.csv", "confirm records the selected file")
 eq(T.state.confirm.keys[1], 10, "confirmation targets only the imported row")
 eq(T.state.picks.entries[10], nil, "import doesn't create a persistent Sell pick")
 if T.state.confirm.need_loss then T.state.confirm.ack_loss = true end

@@ -8,7 +8,7 @@ local eq = support.eq
 local runner = support.runner()
 local test = runner.test
 
-local SOURCES = { "BulkSell.lua", "BulkSell/ui.lua", "BulkSell/explain.lua", "BulkSell/picks.lua", "BulkSell/config.lua", "BulkSell/skills.lua", "BulkSell/stars.lua" }
+local SOURCES = { "BulkSell.lua", "BulkSell/ui.lua", "BulkSell/explain.lua", "BulkSell/picks.lua", "BulkSell/config.lua", "BulkSell/game.lua", "BulkSell/skills.lua", "BulkSell/stars.lua" }
 local DYNAMIC = {   -- keys built at run time
     "filter_to_sell", "filter_to_keep", "filter_all", "filter_picks", "filter_unique",
     "mark_sell", "mark_keep", "mark_auto", "filter_changed", "filter_last", "filter_new",
@@ -54,6 +54,28 @@ test("singular texts take the count like the plural ones", function()
     end
     eq(lang.N("sold_result", 1, "1,500"), "Sold 1 talisman for 1,500 z.")
     eq(lang.N("sold_result", 2, "3,000"), "Sold 2 talismans for 3,000 z.")
+end)
+
+test("Simplified Chinese covers all UI keys with matching format arguments", function()
+    local zh = require("BulkSell.zh_cn")
+    local function signature(text)
+        local args = {}
+        for token in text:gmatch("%%[%%%.%d]*[dfs%%]") do args[#args + 1] = token end
+        return table.concat(args, ",")
+    end
+    for key, english in pairs(lang.EN) do
+        if not key:match("_one$") then
+            local translated = assert(zh[key], "missing translation: " .. key)
+            eq(signature(translated), signature(english), key)
+            assert(utf8.len(translated), "invalid UTF-8: " .. key)
+        end
+    end
+    lang.set_locale("zh-CN")
+    eq(lang.N("sell_all", 1), "出售 1 颗护石")
+    eq(lang.N("sell_all", 2), "出售 2 颗护石")
+    eq(lang.T("import_apply_keep", 132), "收藏匹配的护石（132 颗）……")
+    lang.set_locale("en")
+    eq(lang.N("sell_all", 1), "Sell 1 talisman")
 end)
 
 test("every text is ASCII except the middle dot", function()

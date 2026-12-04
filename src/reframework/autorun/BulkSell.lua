@@ -46,6 +46,7 @@ local EXPORT_LANGUAGES = {
 }
 
 local settings, migration_notice = config.load()
+ui.set_locale(settings.ui_locale)
 
 local state = {
     version = VERSION,
@@ -94,14 +95,11 @@ local state = {
 }
 if migration_notice then state.notices[#state.notices + 1] = migration_notice end
 
-local LIST_CHANGED = T("notice_list_changed")
-local PLAN_MISMATCH = T("stop_plan_mismatch")
-
 -- A confirmation only ever applies to the list it was shown for.
 local function withdraw_confirm()
     if state.confirm then
         state.confirm = nil
-        state.notice = LIST_CHANGED
+        state.notice = T("notice_list_changed")
     end
     if state.star_confirm and state.star_confirm.kind == "import_keep" then state.star_confirm = nil end
 end
@@ -481,15 +479,15 @@ local function sell_job(confirm)
     -- pcall so a failure mid-run still ends with a receipt and a fresh scan.
     local ok, err = pcall(function()
         if not scan or scan.revision ~= confirm.revision then
-            sale.stopped = LIST_CHANGED
+            sale.stopped = T("notice_list_changed")
             return
         end
         -- Every key must be a planned sale of this revision before anything is sold.
         for _, key in ipairs(keys) do
             local charm, verdict = scan.by_key[key], scan.verdicts[key]
             if not charm or charm.key ~= key or not verdict or verdict.action ~= "sell" then
-                sale.stopped = PLAN_MISMATCH
-                log_error(PLAN_MISMATCH .. " (box " .. tostring(key) .. ")")
+                sale.stopped = T("stop_plan_mismatch")
+                log_error(T("stop_plan_mismatch") .. " (box " .. tostring(key) .. ")")
                 return
             end
         end
@@ -515,8 +513,8 @@ local function sell_job(confirm)
                 if sold[r] then bad_ref = true end
             end
             if bad_ref then
-                sale.stopped = PLAN_MISMATCH
-                log_error(PLAN_MISMATCH .. " (box " .. tostring(key) .. " refers to a talisman sold in this run)")
+                sale.stopped = T("stop_plan_mismatch")
+                log_error(T("stop_plan_mismatch") .. " (box " .. tostring(key) .. " refers to a talisman sold in this run)")
                 return
             end
             local result
@@ -574,7 +572,7 @@ local function star_job(job)
     local scan = state.scan
     local ok, err = pcall(function()
         if not scan or scan.revision ~= job.revision then
-            run.stopped = LIST_CHANGED
+            run.stopped = T("notice_list_changed")
             return
         end
         for _, key in ipairs(job.keys) do
@@ -789,9 +787,9 @@ local function review_import_sale(scan, plan)
     local verdicts, info = analysis.plan(scan.charms, options)
     options.yield = nil
     if state.stale or state.analyse_at or state.block_reason then return end
-    if #info.problems > 0 then error(PLAN_MISMATCH, 0) end
+    if #info.problems > 0 then error(T("stop_plan_mismatch"), 0) end
     for _, key in ipairs(plan.keys) do
-        if verdicts[key].action ~= "sell" then error(PLAN_MISMATCH, 0) end
+        if verdicts[key].action ~= "sell" then error(T("stop_plan_mismatch"), 0) end
     end
     local sale_scan = {
         revision = scan.revision, stats = scan.stats, charms = scan.charms, by_key = scan.by_key,
@@ -803,6 +801,11 @@ local function review_import_sale(scan, plan)
 end
 
 local actions = {
+    set_locale = function(locale)
+        state.settings.ui_locale = locale
+        ui.set_locale(locale)
+        config.save(state.settings)
+    end,
     scan = function()
         if not state.job then start("scan", scan_job) end
     end,
@@ -842,7 +845,7 @@ local actions = {
         if not confirm or os.clock() > confirm.expires or state.job or state.block_reason then return end
         if (confirm.need_unique and not confirm.ack_unique) or (confirm.need_loss and not confirm.ack_loss) then return end
         if state.stale or state.analyse_at or not state.scan or state.scan.revision ~= confirm.revision then
-            state.notice = LIST_CHANGED
+            state.notice = T("notice_list_changed")
             return
         end
         if confirm.need_unique then state.unique_ack = { hash = confirm.rules_hash, count = confirm.unique_rule } end

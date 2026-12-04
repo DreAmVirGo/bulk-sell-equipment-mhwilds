@@ -47,6 +47,32 @@ local view = {
 
 local function has(name) return type(imgui[name]) == "function" end
 
+local zh_font, zh_font_tried, zh_active
+
+function ui.set_locale(locale)
+    if locale == "zh-CN" and not zh_font_tried then
+        zh_font_tried = true
+        if has("load_font") and has("push_font") and has("pop_font") then
+            local size = has("get_default_font_size") and imgui.get_default_font_size() or 18
+            size = math.max(16, size)
+            local ok, font = pcall(imgui.load_font, "BulkSell-NotoSansSC.otf", size, {
+                0x20, 0xFF, 0x2000, 0x206F, 0x3000, 0x30FF, 0x4E00, 0x9FFF, 0xFF00, 0xFFEF, 0,
+            })
+            if ok then zh_font = font end
+        end
+    end
+    zh_active = locale == "zh-CN" and not not zh_font
+    lang.set_locale(zh_active and "zh-CN" or "en")
+end
+
+local function with_ui_font(fn, ...)
+    if not zh_active then return pcall(fn, ...) end
+    imgui.push_font(zh_font)
+    local ok, err = pcall(fn, ...)
+    imgui.pop_font()
+    return ok, err
+end
+
 local function thousands(n)
     local text = tostring(math.floor(n or 0))
     local result = text:reverse():gsub("(%d%d%d)", "%1,"):reverse()
@@ -56,6 +82,21 @@ end
 -- Draws a long message on several lines, broken at spaces.
 local function wrap_at(text, width)
     local lines, rest = {}, tostring(text)
+    if rest:find("[\227-\239]") and utf8.len(rest) then
+        for paragraph in (rest .. "\n"):gmatch("(.-)\n") do
+            local start, columns = 1, 0
+            for pos, codepoint in utf8.codes(paragraph) do
+                local char_width = codepoint >= 0x3000 and 2 or 1
+                if columns + char_width > width then
+                    lines[#lines + 1] = paragraph:sub(start, pos - 1)
+                    start, columns = pos, 0
+                end
+                columns = columns + char_width
+            end
+            lines[#lines + 1] = paragraph:sub(start)
+        end
+        return lines
+    end
     while #rest > width do
         local cut = rest:sub(1, width + 1):match("^.*() ")   -- the last space that keeps the line short enough
         if not cut or cut <= 1 then break end
@@ -820,8 +861,14 @@ end
 
 function ui.menu(state, actions)
     if imgui.tree_node("Bulk Sell Equipment") then
-        local ok, err = pcall(function()
+        local selected
+        local ok, err = with_ui_font(function()
             imgui.text(T("version", state.version))
+            local changed, chinese = imgui.checkbox(T("ui_language_zh") .. "###BulkSellUiLocale", state.settings.ui_locale == "zh-CN")
+            if changed then selected = chinese and "zh-CN" or "en" end
+            if state.settings.ui_locale == "zh-CN" and not zh_active then
+                imgui.text_colored(T("ui_font_missing"), YELLOW)
+            end
             if imgui.button((state.settings.window_open and T("hide_window") or T("show_window")) .. "##BulkSell") then
                 state.settings.window_open = not state.settings.window_open
             end
@@ -848,6 +895,7 @@ function ui.menu(state, actions)
         end)
         imgui.tree_pop()
         if not ok then error(err, 0) end
+        if selected then actions.set_locale(selected) end
     end
 end
 
@@ -859,11 +907,14 @@ function ui.window(state, actions)
     end
     if not state.settings.window_open or not reframework:is_drawing_ui() then return end
     pcall(function() imgui.set_next_window_size(Vector2f.new(1100, 760), FIRST_USE_EVER) end)
-    -- "###" keeps the window ID fixed when the title changes (translations).
-    state.settings.window_open = imgui.begin_window(T("window_title") .. "###BulkSellWindow", true, 0)
-    local ok, err = pcall(draw_body, state, actions)
-    if not ok then imgui.text_colored(T("ui_error", tostring(err)), RED) end
-    imgui.end_window()
+    local ok, err = with_ui_font(function()
+        -- "###" keeps the window ID fixed across translations.
+        state.settings.window_open = imgui.begin_window(T("window_title") .. "###BulkSellWindow", true, 0)
+        local body_ok, body_err = pcall(draw_body, state, actions)
+        if not body_ok then imgui.text_colored(T("ui_error", tostring(body_err)), RED) end
+        imgui.end_window()
+    end)
+    if not ok then error(err, 0) end
 end
 
 -- A short message on the right of the screen while the REFramework menu is closed. It takes
@@ -914,7 +965,8 @@ local function draw_notice(toast, now)
     local scale = size.y / 1080
     local alpha = math.min(1, (now - (toast.shown_at or now)) / NOTICE.fade_in, (toast.until_at - now) / NOTICE.fade_out)
     alpha = math.max(0, alpha)
-    local pushed = notice_font ~= nil and pcall(imgui.push_font, notice_font)
+    local font = zh_active and zh_font or notice_font
+    local pushed = font ~= nil and pcall(imgui.push_font, font)
     local ok = pcall(function()
         local line_h = (has("calc_text_size") and imgui.calc_text_size("Ag").y or 18) + 2 * scale
         local body = wrap_at(toast.text, NOTICE.wrap)
@@ -976,7 +1028,10 @@ function ui.toast(state)
     if reframework:is_drawing_ui() then return end
     local game_style = type(draw) == "table" and type(draw.text) == "function" and type(draw.line) == "function"
         and type(draw.filled_quad) == "function" and type(draw.filled_rect) == "function" and has("get_display_size")
-    if not (game_style and draw_notice(toast, now)) then draw_window_toast(toast) end
+    if not (game_style and draw_notice(toast, now)) then
+        local ok, err = with_ui_font(draw_window_toast, toast)
+        if not ok then error(err, 0) end
+    end
 end
 
 -- Exposed for tests.

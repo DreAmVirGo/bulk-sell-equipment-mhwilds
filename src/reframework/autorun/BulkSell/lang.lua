@@ -1,10 +1,10 @@
--- Every text Bulk Sell shows, by key, so the UI can be translated (v0.5.0 adds more
--- languages). T(key, ...) formats the text with string.format; an unknown key is shown
--- as the key itself rather than failing.
+-- UI strings by key. Missing translations fall back to English.
 
 local lang = {}
 
 local EN = {
+    ui_language_zh = "Simplified Chinese interface",
+    ui_font_missing = "Chinese font unavailable. Reinstall the reframework/fonts folder.",
     window_title = "Bulk Sell Equipment",
     version = "Version %s",
     show_window = "Show window",
@@ -43,6 +43,45 @@ local EN = {
     skill_id = "Skill #%s",
     no_skills = "(no skills)",
     and_more = "... and %d more",
+
+    game_box_missing = "Equipment Box not found.",
+    game_close_equipment = "Close the equipment menu first.",
+    game_menus_not_ready = "Game menus are not ready.",
+    game_menu_check_failed = "Could not check whether a game menu is open.",
+    game_close_menu = "Close the game menu first.",
+    game_saving = "Waiting for the game to finish saving.",
+    game_save_incomplete = "Save data is incomplete.",
+    game_star_failed = "The favorite star did not change as asked; stopped to be safe.",
+    game_sale_price_mismatch = "The game's sale price does not match the talisman's value; stopped to be safe.",
+    game_sale_price_unavailable = "Sale price unavailable.",
+    game_sale_entry_not_cleared = "The box entry was not cleared after selling.",
+    game_zenny_mismatch = "Zenny changed by %s instead of %d; stopped to be safe.",
+
+    import_header_title = "Import Keep / Sell lists",
+    import_hint = "Place keep.csv, keep.txt, sell.csv or sell.txt in reframework/data/BulkSell.",
+    import_keep = "Read Keep list",
+    import_sell = "Read Sell list",
+    import_apply_keep = "Star matched items (%d)...",
+    import_apply_sell = "Review imported sale only (%d)...",
+    import_summary = "Rows: %d | Ready: %d | Already starred: %d | Protected: %d | Unmatched: %d",
+    import_missing = "Unmatched file lines: %s",
+    import_changed = "Box or plan changed. Read the file again to refresh the preview.",
+    import_unmatched_sell = "Resolve the unmatched lines before reviewing this sale.",
+    import_sale_label = "Imported Sell list",
+    import_fs = "This REFramework build does not support fs.read.",
+    import_read_error = "Unable to read import files.",
+    import_two_files = "Both %s.csv and %s.txt have content. Leave one for this import.",
+    import_no_file = "Put a non-empty %s.csv or %s.txt in reframework/data/BulkSell.",
+    import_size = "The list is empty or exceeds 1 MiB.",
+    import_quoting = "Invalid CSV quoting at line %d.",
+    import_header = "Invalid or repeated CSV header.",
+    import_column = "Missing CSV column: %s",
+    import_box = "Invalid or repeated Box at line %d.",
+    import_value = "Wrong number of CSV fields at line %d.",
+    import_row = "Invalid talisman at line %d.",
+    import_limit = "The list has more than 10,000 rows.",
+    import_empty = "No talismans in the file.",
+    star_confirm_import_keep = "Star %d talismans from the imported Keep list?",
 
     -- Keep option
     keep = "Keep",
@@ -254,13 +293,18 @@ local EN = {
 }
 
 lang.EN = EN
+local ZH = require("BulkSell.zh_cn")
 local current = EN
+
+function lang.set_locale(locale)
+    current = locale == "zh-CN" and ZH or EN
+end
 
 -- A text with a count as its first value: "<key>_one" is used when the count is 1 and that
 -- text exists ("1 new item" rather than "1 new items").
 -- Both texts take the count as their first value.
 function lang.N(key, n, ...)
-    if n == 1 and (current[key .. "_one"] or EN[key .. "_one"]) then key = key .. "_one" end
+    if n == 1 and current[key .. "_one"] then key = key .. "_one" end
     return lang.T(key, n, ...)
 end
 

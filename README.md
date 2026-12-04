@@ -6,6 +6,10 @@ A REFramework script that finds the appraised talismans you no longer need and s
 
 **New here? Read the [beginner's guide](docs/GUIDE.md):** your first sale in 6 steps, which Keep option to choose, how to read the window, and short recipes ("keep one talisman", "ignore resistances", "export to wiki-db"...). Panduan Bahasa Indonesia: [docs/panduan-id.md](docs/panduan-id.md).
 
+**简体中文界面**：在 REFramework 的 **Script Generated UI → Bulk Sell Equipment** 勾选 **Simplified Chinese interface**。设置会自动保存。手动安装时复制整个 `reframework` 文件夹，内含中文字体。技能名仍随游戏语言，WikiDB 技能名语言可在导出菜单中单独设置。
+
+Import CSV or Wiki DB text lists in game to [star or sell a batch of talismans](docs/GUIDE.md#import-a-keep-or-sell-list-while-the-game-is-running).
+
 ## How it decides
 
 Bulk Sell asks of every appraised talisman: do you still need it?

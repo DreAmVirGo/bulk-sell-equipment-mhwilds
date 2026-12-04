@@ -64,6 +64,10 @@ function Copy-Set([string]$source) {
 function Remove-Mod {
     $entry = Join-Path $target 'autorun\BulkSell.lua'
     $folder = Join-Path $target 'autorun\BulkSell'
+    foreach ($name in @('BulkSell-NotoSansSC.otf', 'BulkSell-NotoSansSC-OFL.txt')) {
+        $fontFile = Join-Path (Join-Path $target 'fonts') $name
+        if (Test-Path $fontFile) { Remove-Item -Path $fontFile -Confirm:$false }
+    }
     if (Test-Path $entry) { Remove-Item -Path $entry -Confirm:$false; Write-Output 'removed autorun\BulkSell.lua' }
     if (Test-Path $folder) { Remove-Item -Path $folder -Recurse -Confirm:$false; Write-Output 'removed autorun\BulkSell\' }
 }

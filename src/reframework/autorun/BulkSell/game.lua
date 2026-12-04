@@ -20,6 +20,8 @@
 local files = require("BulkSell.files")
 local sidecar = require("BulkSell.sidecar")
 
+local T = require("BulkSell.lang").T
+
 local game = {}
 
 local AMULET_CATEGORY = 2   -- app.EquipDef.CATEGORY.AMULET
@@ -259,7 +261,7 @@ function game.read_talismans(yield)
     if not save then return nil, manager end
     local equip = field(save, "_Equip")
     local box = field(equip, "_EquipBox")
-    if not box then return nil, "Equipment Box not found." end
+    if not box then return nil, T("game_box_missing") end
 
     local protected = protected_boxes(equip)
     local bonus = special_bonus(manager)
@@ -377,21 +379,21 @@ end
 -- or the game is saving. The second value is true when the open menu could have
 -- changed the Equipment Box (the scan must then be made again).
 function game.menu_block_reason()
-    if equip_list_open then return "Close the equipment menu first.", true end
+    if equip_list_open then return T("game_close_equipment"), true end
     local m = methods()
     local manager = sdk.get_managed_singleton("app.GUIManager")
     local check = m.full_screen_ui
-    if not manager or not check then return "Game menus are not ready." end
+    if not manager or not check then return T("game_menus_not_ready") end
     local ok, open = pcall(check.call, check, manager)
-    if not ok then return "Could not check whether a game menu is open." end
-    if open then return "Close the game menu first.", true end
+    if not ok then return T("game_menu_check_failed") end
+    if open then return T("game_close_menu"), true end
     -- A getter missing after a game update is skipped; one that fails or is not false waits.
     local save_manager = sdk.get_managed_singleton("app.SaveDataManager")
     for _, name in ipairs({ "save_flow", "show_saving" }) do
         local getter = m[name]
         if getter then
             local saving_ok, saving = pcall(getter.call, getter, save_manager)
-            if not saving_ok or saving ~= false then return "Waiting for the game to finish saving." end
+            if not saving_ok or saving ~= false then return T("game_saving") end
         end
     end
     return nil
@@ -409,7 +411,7 @@ function game.begin_sale()
         box = field(equip, "_EquipBox"),
         bonus = special_bonus(manager),   -- read again: it may have changed since the scan
     }
-    if not ctx.equip or not ctx.basic or not ctx.box then return nil, "Save data is incomplete." end
+    if not ctx.equip or not ctx.basic or not ctx.box then return nil, T("game_save_incomplete") end
     if ctx.bonus.blocked then return nil, ctx.bonus.blocked end
     return ctx
 end
@@ -466,7 +468,7 @@ function game.begin_star()
         return nil, "Game method missing: app.savedata.cEquipWork::changeFavorite / isFavorite"
     end
     local box = field(field(save, "_Equip"), "_EquipBox")
-    if not box then return nil, "Equipment Box not found." end
+    if not box then return nil, T("game_box_missing") end
     return { m = m, box = box }
 end
 
@@ -483,7 +485,7 @@ function game.set_favorite(ctx, charm, want)
     if is_favorite(work) == want then return { done = false, already = true } end
     local ok = pcall(ctx.m.change_favorite.call, ctx.m.change_favorite, work, want)
     if not ok or is_favorite(work) ~= want then
-        return { done = false, fatal = true, reason = "The favorite star did not change as asked; stopped to be safe." }
+        return { done = false, fatal = true, reason = T("game_star_failed") }
     end
     return { done = true }
 end
@@ -518,9 +520,9 @@ function game.sell_one(ctx, charm)
 
     local price, source = sale_price(current.base_price, index)
     if source == "mismatch" then
-        return { sold = false, fatal = true, reason = "The game's sale price does not match the talisman's value; stopped to be safe." }
+        return { sold = false, fatal = true, reason = T("game_sale_price_mismatch") }
     end
-    if not price or price <= 0 then return { sold = false, fatal = true, reason = "Sale price unavailable." } end
+    if not price or price <= 0 then return { sold = false, fatal = true, reason = T("game_sale_price_unavailable") } end
     local before = number(m.get_money:call(ctx.basic))
 
     for slot = 0, 2 do m.remove_accessory:call(ctx.equip, work, slot, true) end
@@ -529,12 +531,12 @@ function game.sell_one(ctx, charm)
     m.update_myset:call(ctx.equip)
 
     if category(work) ~= INVALID_CATEGORY or not is_empty(work) then
-        return { sold = false, fatal = true, reason = "The box entry was not cleared after selling." }
+        return { sold = false, fatal = true, reason = T("game_sale_entry_not_cleared") }
     end
     local after = number(m.get_money:call(ctx.basic))
     if not before or not after or after - before ~= price then
         return { sold = true, price = price, price_source = source, fatal = true,
-            reason = string.format("Zenny changed by %s instead of %d; stopped to be safe.", tostring(after and before and after - before), price) }
+            reason = T("game_zenny_mismatch", tostring(after and before and after - before), price) }
     end
     return { sold = true, price = price, price_source = source }
 end

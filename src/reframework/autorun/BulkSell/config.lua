@@ -26,6 +26,7 @@ local MAPS = {
 local DEFAULTS = {
     version = VERSION,
     window_open = false,
+    ui_locale = "en",
     mode = "covered",
     best_n = 5,
     max_rarity = 8,
@@ -79,6 +80,7 @@ function config.validate(loaded)
     local result = copy(DEFAULTS)
     if type(loaded) ~= "table" then return result end
     if type(loaded.window_open) == "boolean" then result.window_open = loaded.window_open end
+    if loaded.ui_locale == "zh-CN" then result.ui_locale = loaded.ui_locale end
     if type(loaded.debug) == "boolean" then result.debug = loaded.debug end
     if type(loaded.auto_clean) == "boolean" then result.auto_clean = loaded.auto_clean end
     if type(loaded.capacity_toast) == "boolean" then result.capacity_toast = loaded.capacity_toast end

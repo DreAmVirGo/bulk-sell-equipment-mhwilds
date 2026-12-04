@@ -39,16 +39,22 @@ local function slot_levels(charm, kind)
     return { levels[1] or 0, levels[2] or 0, levels[3] or 0 }
 end
 
-function export.wikidb_line(charm, names)
+function export.talisman_fields(charm, names)
     local fields = {}
     for i = 1, 3 do
         local skill = charm.skills[i]
-        fields[#fields + 1] = skill and clean(names[skill.id] or ("Skill #" .. skill.id)) or ""
+        fields[#fields + 1] = skill and (names[skill.id] or ("Skill #" .. skill.id)) or ""
         fields[#fields + 1] = skill and tostring(skill.level) or "0"
     end
     for _, kind in ipairs({ "A", "W" }) do
         for _, level in ipairs(slot_levels(charm, kind)) do fields[#fields + 1] = tostring(level) end
     end
+    return fields
+end
+
+function export.wikidb_line(charm, names)
+    local fields = export.talisman_fields(charm, names)
+    for i = 1, 5, 2 do fields[i] = clean(fields[i]) end
     return table.concat(fields, ",")
 end
 

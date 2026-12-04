@@ -42,7 +42,7 @@ local view = {
     filter = 1, page = 1, find = "", rarity = { [5] = true, [6] = true, [7] = true, [8] = true },
     rows = nil, rows_key = nil, texts = {}, texts_revision = nil, totals = nil,
     skill_find = "", skill_rows = nil, skill_rows_revision = nil,
-    export_scope = 1, export_language = 1, import_language = 1, star_counts = nil,
+    export_scope = 1, export_language = 1, import_language = 1, import_paths = {}, star_counts = nil,
 }
 
 local function has(name) return type(imgui[name]) == "function" end
@@ -411,6 +411,7 @@ local function draw_losses(state, confirm)
 end
 
 local function draw_confirm(state, actions, confirm)
+    if confirm.import_path then say(T("import_file_loaded", confirm.import_path)) end
     if confirm.import_scan then imgui.text(T("import_sale_label")) end
     local what = confirm.label and T("confirm_single", confirm.label) or T("confirm_many", confirm.count)
     say(T("confirm_question", what, thousands(confirm.zenny)), YELLOW)
@@ -734,9 +735,41 @@ local function draw_export(state, actions)
     end
 end
 
+local function draw_import_file(state, actions, mode)
+    local paths = state.import_files and state.import_files[mode]
+    local read_key = mode == "keep" and "import_keep" or "import_sell"
+    local button_id = mode == "keep" and "##BulkSellReadKeep" or "##BulkSellReadSell"
+    if not paths then
+        if imgui.button(T(read_key) .. button_id) then actions.open_import(mode, view.import_language) end
+        return
+    end
+    local label = T(mode == "keep" and "import_keep_file" or "import_sell_file")
+    if #paths == 0 then
+        imgui.text(T("import_no_matches", label))
+        return
+    end
+    local names, selected = { T("import_choose_file") }, 1
+    for i, path in ipairs(paths) do
+        names[i + 1] = path:sub(#"BulkSell/" + 1)
+        if path == view.import_paths[mode] then selected = i + 1 end
+    end
+    if #paths == 1 then selected = 2 end
+    local changed, index = imgui.combo(label .. "##BulkSellImportFile" .. mode, selected, names)
+    if changed and #paths > 1 then
+        selected = index
+        view.import_paths[mode] = paths[index - 1]
+        state.import_result = nil
+    end
+    local path = paths[selected - 1]
+    if path then
+        imgui.same_line()
+        if imgui.button(T(read_key) .. button_id) then actions.open_import(mode, view.import_language, path) end
+    end
+end
+
 local function draw_list_import(state, actions, scan)
     if not has("collapsing_header") or not imgui.collapsing_header(T("import_header_title") .. "###BulkSellListImport") then return end
-    imgui.text(T("import_hint"))
+    say(T("import_hint"))
     local run, pending = state.star_run, state.star_confirm
     if run and run.kind == "import_keep" then
         if state.job_name == "star" and not run.finished then
@@ -747,6 +780,7 @@ local function draw_list_import(state, actions, scan)
         draw_star_result(run)
     end
     if pending and pending.kind == "import_keep" then
+        say(T("import_file_loaded", pending.path))
         say(T("star_confirm_import_keep", #pending.keys), YELLOW)
         if imgui.button(T("yes") .. "##BulkSellImportYes") then actions.confirm_star() end
         imgui.same_line()
@@ -757,10 +791,16 @@ local function draw_list_import(state, actions, scan)
         local languages = {}
         for i, language in ipairs(state.export_languages) do languages[i] = T(language[1]) end
         local changed, index = imgui.combo(T("export_names") .. "##BulkSellImportNames", view.import_language, languages)
-        if changed then view.import_language = index end
-        if imgui.button(T("import_keep") .. "##BulkSellReadKeep") then actions.open_import("keep", view.import_language) end
-        imgui.same_line()
-        if imgui.button(T("import_sell") .. "##BulkSellReadSell") then actions.open_import("sell", view.import_language) end
+        if changed then
+            view.import_language = index
+            state.import_result = nil
+        end
+        if state.import_files == nil or imgui.button(T("import_refresh_files") .. "##BulkSellRefreshImports") then
+            actions.refresh_imports()
+        end
+        if state.import_files == false then say(T("import_legacy_files"), YELLOW) end
+        draw_import_file(state, actions, "keep")
+        draw_import_file(state, actions, "sell")
     end
     local plan = state.import_result
     if not plan then return end
@@ -768,6 +808,7 @@ local function draw_list_import(state, actions, scan)
         say(plan.error, YELLOW)
         return
     end
+    say(T("import_file_loaded", plan.path))
     imgui.text(T("import_summary", plan.total, #plan.keys, plan.already, plan.protected, #plan.missing))
     if #plan.missing > 0 then
         local lines = {}

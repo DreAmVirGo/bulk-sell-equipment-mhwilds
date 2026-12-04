@@ -15,6 +15,7 @@ local export = require("BulkSell.export")
 local files = require("BulkSell.files")
 local game = require("BulkSell.game")
 local lang = require("BulkSell.lang")
+local list_import = require("BulkSell.list_import")
 local picks = require("BulkSell.picks")
 local seen = require("BulkSell.seen")
 local skills = require("BulkSell.skills")
@@ -23,7 +24,7 @@ local ui = require("BulkSell.ui")
 
 local T = lang.T
 
-local VERSION = "0.4.1"
+local VERSION = "0.4.1-live-import"
 local FRAME_BUDGET = 0.004       -- seconds of work per game frame
 local CONFIRM_SECONDS = 20
 local ANALYSE_DELAY = 0.25       -- settings and ticks are applied after this pause
@@ -75,6 +76,7 @@ local state = {
     stars = nil,          -- the stars Bulk Sell added, for the current save slot
     star_confirm = nil,   -- a pending star job: { kind, keys, want, revision }
     star_run = nil,       -- progress and result of the last star job
+    import_result = nil,  -- preview bound to the revision of its fresh scan
     export_result = nil,  -- what the last export did
     seen = nil,           -- box contents at the last scan, for new arrivals
     arrivals = {},        -- [box] = fingerprint of talismans that arrived since they were last cleared
@@ -101,6 +103,7 @@ local function withdraw_confirm()
         state.confirm = nil
         state.notice = LIST_CHANGED
     end
+    if state.star_confirm and state.star_confirm.kind == "import_keep" then state.star_confirm = nil end
 end
 
 local function log_error(message)
@@ -460,7 +463,7 @@ local function sell_job(confirm)
     if not ctx then error(reason, 0) end
     sale.money_before = game.money(ctx)
     coroutine.yield()
-    local scan = state.scan
+    local scan = confirm.import_scan or state.scan
     local sold, sold_keys = {}, {}
 
     -- Whether a kept talisman (ref) is still exactly in the box; asked once per frame.
@@ -623,10 +626,10 @@ local function write_text(path, text)
 end
 
 -- Skill names for an export: the game's language, or another one through the game's texts.
-local function export_names(list, language)
+local function export_names(list, language, yield_frame)
     if language == nil then return state.skill_names, false end
     local names, missing = {}, false
-    for _, charm in ipairs(list) do
+    for index, charm in ipairs(list) do
         for _, skill in ipairs(charm.skills) do
             if names[skill.id] == nil then
                 local name = game.skill_name_in(skill.id, language)
@@ -634,6 +637,7 @@ local function export_names(list, language)
                 names[skill.id] = name or state.skill_names[skill.id]
             end
         end
+        if yield_frame and index % 24 == 0 then yield_frame() end
     end
     return names, missing
 end
@@ -689,11 +693,140 @@ local function planned_sales(list)
     return out
 end
 
+local function prepare_sale(scan, chosen, trigger)
+    if #chosen == 0 then return end
+    local keys, selling, zenny = {}, {}, 0
+    local unique_rule, unique_picks, picked = 0, 0, 0
+    for i, charm in ipairs(chosen) do
+        keys[i] = charm.key
+        selling[charm.key] = true
+        zenny = zenny + (charm.price or 0)
+        local v = scan.verdicts[charm.key]
+        if v.reason == "picked" then picked = picked + 1 end
+        if v.unique then
+            if v.reason == "rule" then unique_rule = unique_rule + 1 else unique_picks = unique_picks + 1 end
+        end
+    end
+    local drops, shapes = confirm_losses(scan, chosen, selling)
+    local ack = state.unique_ack
+    local fresh_unique = false   -- a unique talisman that arrived while the game runs: ask again
+    for _, charm in ipairs(chosen) do
+        local v = scan.verdicts[charm.key]
+        if v.unique and v.reason == "rule" and state.session_arrivals[charm.key] == charm.fingerprint then fresh_unique = true end
+    end
+    state.notice = nil
+    state.confirm = {
+        revision = scan.revision,
+        keys = keys,
+        count = #chosen,
+        zenny = zenny,
+        label = #chosen == 1 and (chosen[1].skills_label .. "  " .. chosen[1].slots_label) or nil,
+        unique_rule = unique_rule,
+        unique_picks = unique_picks,
+        picks = picked,
+        share = scan.stats.appraised > 0 and (#chosen * 100 // scan.stats.appraised) or 0,
+        drops = drops,
+        shapes = shapes,
+        rules_hash = scan.rules_hash,
+        trigger = trigger,
+        import_scan = trigger == "list import" and scan or nil,
+        need_unique = unique_rule > 0 and (fresh_unique or not (ack and ack.hash == scan.rules_hash and unique_rule <= ack.count)),
+        need_loss = #drops > 0 or #shapes > 0,
+        ack_unique = false,
+        ack_loss = false,
+        expires = os.clock() + CONFIRM_SECONDS,
+    }
+end
+
+local function read_import_job(mode, language)
+    local csv_path = "BulkSell/" .. mode .. ".csv"
+    local txt_path = "BulkSell/" .. mode .. ".txt"
+    if type(fs) ~= "table" or type(fs.read) ~= "function" then
+        state.import_result = { error = T("import_fs") }
+        return
+    end
+    local csv_ok, csv = pcall(fs.read, csv_path)
+    local txt_ok, txt = pcall(fs.read, txt_path)
+    if not csv_ok or not txt_ok then
+        state.import_result = { error = T("import_read_error") }
+        return
+    end
+    local has_csv = type(csv) == "string" and csv ~= ""
+    local has_txt = type(txt) == "string" and txt ~= ""
+    if has_csv == has_txt then
+        state.import_result = { error = T(has_csv and "import_two_files" or "import_no_file", mode, mode) }
+        return
+    end
+    local format = has_csv and "csv" or "txt"
+    local rows, err = list_import.parse(has_csv and csv or txt, format, coroutine.yield)
+    if not rows then
+        state.import_result = { error = err }
+        return
+    end
+    local ok, err = pcall(scan_job)
+    if not ok then
+        state.stale = true
+        error(err, 0)
+    end
+    local scan = state.scan
+    local names = language and export_names(scan.charms, language, coroutine.yield) or nil
+    local result = list_import.match(rows, scan.charms, state.skill_names, names, mode, scan.options.picks,
+        format, coroutine.yield)
+    result.revision = scan.revision
+    state.import_result = result
+end
+
+local function review_import_sale(scan, plan)
+    -- The regular planner supplies loss warnings and verdicts for this exact batch.
+    -- Its temporary picks never enter the saved manual picks or the main sale plan.
+    local options = config.plan_options(scan.settings)
+    options.mode, options.preview, options.picks, options.yield = "manual", false, {}, coroutine.yield
+    local chosen = {}
+    for _, key in ipairs(plan.keys) do
+        options.picks[key] = "sell"
+        chosen[#chosen + 1] = scan.by_key[key]
+    end
+    local verdicts, info = analysis.plan(scan.charms, options)
+    options.yield = nil
+    if state.stale or state.analyse_at or state.block_reason then return end
+    if #info.problems > 0 then error(PLAN_MISMATCH, 0) end
+    for _, key in ipairs(plan.keys) do
+        if verdicts[key].action ~= "sell" then error(PLAN_MISMATCH, 0) end
+    end
+    local sale_scan = {
+        revision = scan.revision, stats = scan.stats, charms = scan.charms, by_key = scan.by_key,
+        rules_hash = scan.rules_hash, verdicts = verdicts, info = info, options = options,
+        ctx = { names = state.skill_names, by_key = scan.by_key, info = info, settings = scan.settings,
+            ignore = options.ignore_skills },
+    }
+    prepare_sale(sale_scan, chosen, "list import")
+end
+
 local actions = {
     scan = function()
         if not state.job then start("scan", scan_job) end
     end,
     analyse = request_analysis,
+    open_import = function(mode, language)
+        if (mode ~= "keep" and mode ~= "sell") or state.job or state.confirm or state.star_confirm
+            or state.menu_reason then return end
+        state.import_result = nil
+        local selected = EXPORT_LANGUAGES[language] or EXPORT_LANGUAGES[1]
+        start("import", function() read_import_job(mode, selected[2]) end)
+    end,
+    apply_import = function()
+        local plan, scan = state.import_result, state.scan
+        if not plan or not plan.keys or #plan.keys == 0 or not scan or plan.revision ~= scan.revision
+            or state.stale or state.analyse_at or state.job or state.confirm or state.star_confirm
+            or state.block_reason or state.menu_reason then return end
+        if plan.mode == "keep" then
+            if not state.stars or state.stars.blocked then return end
+            state.star_confirm = { kind = "import_keep", keys = plan.keys, want = true, revision = scan.revision }
+        elseif #plan.missing == 0 then
+            start("import_review", function() review_import_sale(scan, plan) end)
+        end
+    end,
+
     -- kind: "all" (every planned sale), "shown" (the planned sales in `list`, the rows the
     -- filter shows) or "one" (the cheapest planned sale in `list`).
     request_sell = function(kind, list, trigger)
@@ -701,47 +834,7 @@ local actions = {
         if not scan or state.job or state.stale or state.analyse_at then return end
         local chosen = planned_sales(kind == "all" and scan.charms or list or scan.charms)
         if kind == "one" then chosen = { cheapest(chosen) } end
-        if #chosen == 0 then return end
-        local keys, selling, zenny = {}, {}, 0
-        local unique_rule, unique_picks, picked = 0, 0, 0
-        for i, charm in ipairs(chosen) do
-            keys[i] = charm.key
-            selling[charm.key] = true
-            zenny = zenny + (charm.price or 0)
-            local v = scan.verdicts[charm.key]
-            if v.reason == "picked" then picked = picked + 1 end
-            if v.unique then
-                if v.reason == "rule" then unique_rule = unique_rule + 1 else unique_picks = unique_picks + 1 end
-            end
-        end
-        local drops, shapes = confirm_losses(scan, chosen, selling)
-        local ack = state.unique_ack
-        local fresh_unique = false   -- a unique talisman that arrived while the game runs: ask again
-        for _, charm in ipairs(chosen) do
-            local v = scan.verdicts[charm.key]
-            if v.unique and v.reason == "rule" and state.session_arrivals[charm.key] == charm.fingerprint then fresh_unique = true end
-        end
-        state.notice = nil
-        state.confirm = {
-            revision = scan.revision,
-            keys = keys,
-            count = #chosen,
-            zenny = zenny,
-            label = #chosen == 1 and (chosen[1].skills_label .. "  " .. chosen[1].slots_label) or nil,
-            unique_rule = unique_rule,
-            unique_picks = unique_picks,
-            picks = picked,
-            share = scan.stats.appraised > 0 and (#chosen * 100 // scan.stats.appraised) or 0,
-            drops = drops,
-            shapes = shapes,
-            rules_hash = scan.rules_hash,
-            trigger = trigger,
-            need_unique = unique_rule > 0 and (fresh_unique or not (ack and ack.hash == scan.rules_hash and unique_rule <= ack.count)),
-            need_loss = #drops > 0 or #shapes > 0,
-            ack_unique = false,
-            ack_loss = false,
-            expires = os.clock() + CONFIRM_SECONDS,
-        }
+        prepare_sale(scan, chosen, trigger)
     end,
     confirm_sell = function()
         local confirm = state.confirm
@@ -806,6 +899,7 @@ local actions = {
         local job = state.star_confirm
         state.star_confirm = nil
         if not job or state.job or state.block_reason or state.stale or not state.scan or state.scan.revision ~= job.revision then return end
+        if job.kind == "import_keep" and (state.analyse_at or state.confirm) then return end
         state.stop_requested = false
         start("star", function() star_job(job) end)
     end,

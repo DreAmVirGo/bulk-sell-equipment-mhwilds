@@ -163,6 +163,15 @@ Open **Tools**, click **Star the N kept...**, then **Yes**. Every kept talisman 
 
 Careful: importing **replaces** the whole talisman list on the site. **Save CSV** writes a spreadsheet file instead.
 
+### Import a Keep or Sell list while the game is running
+
+1. In **Tools → Export**, choose **All appraised talismans** and click **Save CSV**. In a copy of the export, keep the header and only the selected rows. Save as UTF-8 and use the filename `keep.csv` or `sell.csv`. For Wiki DB text, use `keep.txt` or `sell.txt` with one 12-field talisman per line and no header.
+2. Put the file directly in `reframework/data/BulkSell/` under the game folder. Use one format per list. Open **Import Keep / Sell lists**. If the list uses a different language from your game, select that language under **Names**. Click **Read Keep list** or **Read Sell list**. Reading the file refreshes the box scan.
+3. For a Keep list, review the counts, click **Star matched items**, and confirm with **Yes**. Each row matches at most one copy. Already-starred copies count as matched, so rereading the same Keep list won't star extra duplicates.
+4. For a Sell list, click **Review imported sale only** and confirm with **Yes, sell**. Any unmatched line blocks the sale. Favorites, equipped or loadout talismans, decorated talismans, special bonuses and manual Keep picks are skipped. The review uses only the imported targets and leaves your existing sale picks alone.
+
+Matching checks the complete skill levels and both kinds of slots, regardless of order. If a CSV row has a box number or rarity, those must match as well. Use a fresh CSV export after melding. Wiki DB text has no box number. To target multiple identical copies by text, repeat the line once per copy. For a new batch, replace the files and click **Read** again.
+
 ### Get told when new talismans arrive
 1. Open **Script Generated UI → Bulk Sell Equipment** and tick **Tell me about new items while the menu is closed (auto-clean)**. Optionally also tick **Also tell me when the Equipment Box is almost full**.
 2. Play as usual. When a quest reward or the Melding Pot puts new items in your box, a message appears on the right of the screen for a few seconds, in the style of the game's own notices:

@@ -6,6 +6,8 @@ A REFramework script that finds the appraised talismans you no longer need and s
 
 **New here? Read the [beginner's guide](docs/GUIDE.md):** your first sale in 6 steps, which Keep option to choose, how to read the window, and short recipes ("keep one talisman", "ignore resistances", "export to wiki-db"...). Panduan Bahasa Indonesia: [docs/panduan-id.md](docs/panduan-id.md).
 
+Import CSV or Wiki DB text lists in game to [star or sell a batch of talismans](docs/GUIDE.md#import-a-keep-or-sell-list-while-the-game-is-running).
+
 ## How it decides
 
 Bulk Sell asks of every appraised talisman: do you still need it?

@@ -1197,6 +1197,56 @@ end
 assert(timing, "timing line logged")
 env.draw(nil, { ["Write debug files (for bug reports)##BulkSellDebug"] = false })
 
+-- Live imports read the current file, skip protections, and sell only the imported batch.
+local export = require("BulkSell.export")
+new_talisman(10, 190, { 1009, 1011, 0, 0 })
+new_talisman(12, 191, { 1007, 1011, 0, 0 })
+new_talisman(13, 190, { 1005, 0, 0, 1000 })
+rescan()
+T.actions.mark({ T.state.scan.by_key[12] }, "sell")
+frames()
+
+local keep = export.wikidb({ T.state.scan.by_key[13] }, T.state.skill_names)
+env.raw["BulkSell/keep.txt"] = keep
+env.draw({ "Read Keep list##BulkSellReadKeep" })
+frames()
+eq(T.state.import_result.keys[1], 13, "TXT matched")
+eq(at(13).values.FreeVal4, 0, "reading does not star")
+env.draw({ "Star matched items (1)...##BulkSellApplyImport" })
+env.draw({ "Yes##BulkSellImportYes" })
+frames()
+eq(at(13).values.FreeVal4, 1, "Keep import stars the item")
+T.actions.open_import("keep")
+frames()
+eq(T.state.import_result.already, 1, "already starred")
+
+local current = T.state.scan
+local csv = export.csv({ current.by_key[10], current.by_key[13] }, current.verdicts, T.state.skill_names,
+    function() return "sell" end, function() return 'quoted, "reason"' end)
+env.raw["BulkSell/sell.csv"] = csv:gsub("\r\n10,", "\r\n12,")
+T.actions.open_import("sell")
+frames()
+eq(#T.state.import_result.missing, 1, "stale Box cannot target another talisman")
+T.actions.apply_import()
+eq(T.state.confirm, nil, "an unmatched sell row prevents review")
+env.raw["BulkSell/sell.csv"] = csv
+env.draw({ "Read Sell list##BulkSellReadSell" })
+frames()
+eq(T.state.import_result.protected, 1, "starred talisman is protected")
+eq(T.state.import_result.keys[1], 10, "replaced CSV read without reload")
+env.draw({ "Review imported sale only (1)...##BulkSellApplyImport" })
+frames()
+eq(T.state.confirm.count, 1, "existing Sell picks are excluded from the import")
+eq(T.state.confirm.keys[1], 10, "confirmation targets only the imported row")
+eq(T.state.picks.entries[10], nil, "import doesn't create a persistent Sell pick")
+if T.state.confirm.need_loss then T.state.confirm.ack_loss = true end
+T.actions.confirm_sell()
+frames()
+eq(T.state.sale.sold, 1, "imported sale completed")
+eq(at(12).values.category, 2, "existing Sell pick was not sold")
+eq(T.state.picks.entries[12].action, "sell", "existing Sell pick stays marked")
+eq(at(13).values.FreeVal4, 1, "imported favorite stayed starred")
+
 eq(env.load_file_calls, 0, "no json.load_file, so no '[JSON] Failed to load file' log lines")
 
 local expected_errors = { "Zenny changed by 0", "sale price does not match", "does not match the plan",

@@ -42,7 +42,7 @@ local view = {
     filter = 1, page = 1, find = "", rarity = { [5] = true, [6] = true, [7] = true, [8] = true },
     rows = nil, rows_key = nil, texts = {}, texts_revision = nil, totals = nil,
     skill_find = "", skill_rows = nil, skill_rows_revision = nil,
-    export_scope = 1, export_language = 1, star_counts = nil,
+    export_scope = 1, export_language = 1, import_language = 1, star_counts = nil,
 }
 
 local function has(name) return type(imgui[name]) == "function" end
@@ -370,6 +370,7 @@ local function draw_losses(state, confirm)
 end
 
 local function draw_confirm(state, actions, confirm)
+    if confirm.import_scan then imgui.text(T("import_sale_label")) end
     local what = confirm.label and T("confirm_single", confirm.label) or T("confirm_many", confirm.count)
     say(T("confirm_question", what, thousands(confirm.zenny)), YELLOW)
     if confirm.unique_rule > 0 then say(T("confirm_unique", confirm.unique_rule, state.scan.settings.best_n)) end
@@ -623,6 +624,7 @@ end
 
 local function draw_stars(state, actions, scan)
     local run = state.star_run
+    if run and run.kind == "import_keep" then run = nil end
     if state.busy and state.job_name == "star" and run and not run.finished then
         imgui.text(T("star_progress", run.done, run.total))
         if imgui.button(T("stop") .. "##BulkSellStarStop") then actions.stop_sell() end
@@ -635,6 +637,7 @@ local function draw_stars(state, actions, scan)
         return
     end
     local pending = state.star_confirm
+    if pending and pending.kind == "import_keep" then return end
     if pending then
         say(T("star_confirm_" .. pending.kind, #pending.keys), YELLOW)
         if imgui.button(T("yes") .. "##BulkSellStarYes") then actions.confirm_star() end
@@ -690,6 +693,60 @@ local function draw_export(state, actions)
     end
 end
 
+local function draw_list_import(state, actions, scan)
+    if not has("collapsing_header") or not imgui.collapsing_header(T("import_header_title") .. "###BulkSellListImport") then return end
+    imgui.text(T("import_hint"))
+    local run, pending = state.star_run, state.star_confirm
+    if run and run.kind == "import_keep" then
+        if state.job_name == "star" and not run.finished then
+            imgui.text(T("star_progress", run.done, run.total))
+            if imgui.button(T("stop") .. "##BulkSellImportStop") then actions.stop_sell() end
+            return
+        end
+        draw_star_result(run)
+    end
+    if pending and pending.kind == "import_keep" then
+        say(T("star_confirm_import_keep", #pending.keys), YELLOW)
+        if imgui.button(T("yes") .. "##BulkSellImportYes") then actions.confirm_star() end
+        imgui.same_line()
+        if imgui.button(T("cancel") .. "##BulkSellImportCancel") then actions.cancel_star() end
+        return
+    end
+    if not state.busy and not state.confirm and not pending and not state.menu_reason then
+        local languages = {}
+        for i, language in ipairs(state.export_languages) do languages[i] = T(language[1]) end
+        local changed, index = imgui.combo(T("export_names") .. "##BulkSellImportNames", view.import_language, languages)
+        if changed then view.import_language = index end
+        if imgui.button(T("import_keep") .. "##BulkSellReadKeep") then actions.open_import("keep", view.import_language) end
+        imgui.same_line()
+        if imgui.button(T("import_sell") .. "##BulkSellReadSell") then actions.open_import("sell", view.import_language) end
+    end
+    local plan = state.import_result
+    if not plan then return end
+    if plan.error then
+        say(plan.error, YELLOW)
+        return
+    end
+    imgui.text(T("import_summary", plan.total, #plan.keys, plan.already, plan.protected, #plan.missing))
+    if #plan.missing > 0 then
+        local lines = {}
+        for i = 1, math.min(12, #plan.missing) do lines[i] = tostring(plan.missing[i]) end
+        say(T("import_missing", table.concat(lines, ", ") .. (#plan.missing > 12 and " …" or "")), YELLOW)
+    end
+    if state.stale or not scan or plan.revision ~= scan.revision then
+        say(T("import_changed"), YELLOW)
+        return
+    end
+    if plan.mode == "sell" and #plan.missing > 0 then
+        say(T("import_unmatched_sell"), YELLOW)
+        return
+    end
+    if #plan.keys == 0 or state.busy or state.analyse_at or state.block_reason or state.confirm or pending then return end
+    if plan.mode == "keep" and (not state.stars or state.stars.blocked) then return end
+    local key = plan.mode == "keep" and "import_apply_keep" or "import_apply_sell"
+    if imgui.button(T(key, #plan.keys) .. "##BulkSellApplyImport") then actions.apply_import() end
+end
+
 local function draw_tools(state, actions, scan)
     if not has("collapsing_header") or not imgui.collapsing_header(T("tools_header") .. "###BulkSellTools") then return end
     draw_stars(state, actions, scan)
@@ -729,6 +786,7 @@ local function draw_body(state, actions)
     local scan = state.scan
     if not scan then
         imgui.text(T("intro"))
+        draw_list_import(state, actions, scan)
         return
     end
     local stats = scan.stats
@@ -749,6 +807,7 @@ local function draw_body(state, actions)
 
     imgui.separator()
     draw_summary(state, actions)
+    draw_list_import(state, actions, scan)
     local rows = filtered_rows(scan)
     draw_sell_controls(state, actions, rows)
 

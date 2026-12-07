@@ -191,6 +191,7 @@ function importer.match(rows, charms, names, localized, mode, keep_picks, format
     for _, bucket in pairs(by_signature) do table.sort(bucket, ordered) end
 
     local result = { mode = mode, total = #rows, keys = {}, missing = {}, protected = 0, already = 0 }
+    if mode == "keep" then result.matched, result.starred, result.outside = {}, {}, {} end
     local used, reserved = {}, {}
     for _, row in ipairs(rows) do if row.box then reserved[row.box] = true end end
     for i, row in ipairs(rows) do
@@ -216,7 +217,9 @@ function importer.match(rows, charms, names, localized, mode, keep_picks, format
             result.missing[#result.missing + 1] = row.line
         else
             used[chosen.key] = true
+            if mode == "keep" then result.matched[#result.matched + 1] = chosen.key end
             if mode == "keep" and chosen.favorite then
+                result.starred[#result.starred + 1] = chosen.key
                 result.already = result.already + 1
             elseif mode == "sell" and blocked(chosen) then
                 result.protected = result.protected + 1
@@ -225,6 +228,11 @@ function importer.match(rows, charms, names, localized, mode, keep_picks, format
             end
         end
         if yield_frame and i % 96 == 0 then yield_frame() end
+    end
+    if mode == "keep" then
+        for _, charm in ipairs(charms) do
+            if charm.favorite and not used[charm.key] then result.outside[#result.outside + 1] = charm.key end
+        end
     end
     return result
 end

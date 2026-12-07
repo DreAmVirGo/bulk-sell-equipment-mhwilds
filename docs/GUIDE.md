@@ -172,6 +172,14 @@ Careful: importing **replaces** the whole talisman list on the site. **Save CSV*
 
 Matching checks the complete skill levels and both kinds of slots, regardless of order. If a CSV row has a box number or rarity, those must match as well. Use a fresh CSV export after melding. Wiki DB text has no box number. To target multiple identical copies by text, repeat the line once per copy. For a new batch, replace the selected file and click **Read** again. Refresh the file list when you use a new filename.
 
+### Remove or replace favorites
+
+- **Tools → Unfavorite all talismans** clears the stars on every appraised talisman in the current box, including stars set in the game.
+- After reading a file, **Unfavorite matches from this file** removes stars only from the matched copies. To use a Sell file for this, select it and click **Read for favorites**.
+- **Favorite only this file** verifies or stars the matching copies, then removes stars from other talismans. Every line must match before this can run. A TXT row matches one copy and prefers an already-starred copy. Repeat the row to target more copies.
+
+Each operation has its own confirmation. These controls change favorite stars only.
+
 ### Get told when new talismans arrive
 1. Open **Script Generated UI → Bulk Sell Equipment** and tick **Tell me about new items while the menu is closed (auto-clean)**. Optionally also tick **Also tell me when the Equipment Box is almost full**.
 2. Play as usual. When a quest reward or the Melding Pot puts new items in your box, a message appears on the right of the screen for a few seconds, in the style of the game's own notices:

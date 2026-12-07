@@ -644,9 +644,10 @@ end
 local function star_counts(state, scan)
     local c = view.star_counts
     if c and c.revision == scan.revision then return c end
-    c = { revision = scan.revision, kept = 0, picks = 0, remove = 0 }
+    c = { revision = scan.revision, kept = 0, picks = 0, remove = 0, favorites = 0 }
     for _, charm in ipairs(scan.charms) do
         local v = scan.verdicts[charm.key]
+        if charm.favorite then c.favorites = c.favorites + 1 end
         if v.action == "keep" and not charm.favorite then
             c.kept = c.kept + 1
             if v.reason == "picked" then c.picks = c.picks + 1 end
@@ -659,14 +660,18 @@ end
 
 local function draw_star_result(run)
     if not run or not run.finished then return end
-    imgui.text_colored(lang.N(run.want and "star_result_add" or "star_result_remove", run.changed), GREEN)
+    if run.kind == "import_replace" then
+        imgui.text_colored(T("star_replace_result", run.added, run.removed), GREEN)
+    else
+        imgui.text_colored(lang.N(run.want and "star_result_add" or "star_result_remove", run.changed), GREEN)
+    end
     if #run.skipped > 0 then imgui.text(T("star_skipped", #run.skipped)) end
     if run.stopped then say(T("stopped", run.stopped), YELLOW) end
 end
 
 local function draw_stars(state, actions, scan)
     local run = state.star_run
-    if run and run.kind == "import_keep" then run = nil end
+    if run and run.path then run = nil end
     if state.busy and state.job_name == "star" and run and not run.finished then
         imgui.text(T("star_progress", run.done, run.total))
         if imgui.button(T("stop") .. "##BulkSellStarStop") then actions.stop_sell() end
@@ -679,7 +684,7 @@ local function draw_stars(state, actions, scan)
         return
     end
     local pending = state.star_confirm
-    if pending and pending.kind == "import_keep" then return end
+    if pending and pending.path then return end
     if pending then
         say(T("star_confirm_" .. pending.kind, #pending.keys), YELLOW)
         if imgui.button(T("yes") .. "##BulkSellStarYes") then actions.confirm_star() end
@@ -699,6 +704,9 @@ local function draw_stars(state, actions, scan)
         end
     end
     if not drawn then imgui.text(T("star_nothing")) end
+    if c.favorites > 0 and imgui.button(T("star_remove_all_button", c.favorites) .. "##BulkSellStarRemoveAll") then
+        actions.request_star("remove_all")
+    end
 end
 
 local function draw_export(state, actions)
@@ -764,6 +772,12 @@ local function draw_import_file(state, actions, mode)
     if path then
         imgui.same_line()
         if imgui.button(T(read_key) .. button_id) then actions.open_import(mode, view.import_language, path) end
+        if mode == "sell" then
+            imgui.same_line()
+            if imgui.button(T("import_for_favorites") .. "##BulkSellReadSellFavorites") then
+                actions.open_import("keep", view.import_language, path, mode)
+            end
+        end
     end
 end
 
@@ -771,7 +785,7 @@ local function draw_list_import(state, actions, scan)
     if not has("collapsing_header") or not imgui.collapsing_header(T("import_header_title") .. "###BulkSellListImport") then return end
     say(T("import_hint"))
     local run, pending = state.star_run, state.star_confirm
-    if run and run.kind == "import_keep" then
+    if run and run.path then
         if state.job_name == "star" and not run.finished then
             imgui.text(T("star_progress", run.done, run.total))
             if imgui.button(T("stop") .. "##BulkSellImportStop") then actions.stop_sell() end
@@ -779,9 +793,14 @@ local function draw_list_import(state, actions, scan)
         end
         draw_star_result(run)
     end
-    if pending and pending.kind == "import_keep" then
+    if pending and pending.path then
         say(T("import_file_loaded", pending.path))
-        say(T("star_confirm_import_keep", #pending.keys), YELLOW)
+        if pending.kind == "import_replace" then
+            say(T("star_confirm_import_replace", pending.added_count, #pending.remove_keys), YELLOW)
+        else
+            say(T("star_confirm_" .. pending.kind, #pending.keys), YELLOW)
+            if pending.missing_count > 0 then say(T("star_confirm_missing", pending.missing_count), YELLOW) end
+        end
         if imgui.button(T("yes") .. "##BulkSellImportYes") then actions.confirm_star() end
         imgui.same_line()
         if imgui.button(T("cancel") .. "##BulkSellImportCancel") then actions.cancel_star() end
@@ -823,10 +842,20 @@ local function draw_list_import(state, actions, scan)
         say(T("import_unmatched_sell"), YELLOW)
         return
     end
-    if #plan.keys == 0 or state.busy or state.analyse_at or state.block_reason or state.confirm or pending then return end
+    if state.busy or state.analyse_at or state.block_reason or state.confirm or pending then return end
     if plan.mode == "keep" and (not state.stars or state.stars.blocked) then return end
     local key = plan.mode == "keep" and "import_apply_keep" or "import_apply_sell"
-    if imgui.button(T(key, #plan.keys) .. "##BulkSellApplyImport") then actions.apply_import() end
+    if #plan.keys > 0 and imgui.button(T(key, #plan.keys) .. "##BulkSellApplyImport") then actions.apply_import() end
+    if plan.mode ~= "keep" then return end
+    if #plan.starred > 0 and imgui.button(T("import_remove_stars", #plan.starred) .. "##BulkSellImportRemove") then
+        actions.apply_import("remove")
+    end
+    if #plan.missing > 0 then
+        say(T("import_replace_unmatched"), YELLOW)
+    elseif (#plan.keys > 0 or #plan.outside > 0)
+        and imgui.button(T("import_replace_stars", #plan.keys, #plan.outside) .. "##BulkSellImportReplace") then
+        actions.apply_import("replace")
+    end
 end
 
 local function draw_tools(state, actions, scan)

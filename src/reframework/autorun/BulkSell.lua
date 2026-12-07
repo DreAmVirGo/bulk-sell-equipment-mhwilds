@@ -24,7 +24,7 @@ local ui = require("BulkSell.ui")
 
 local T = lang.T
 
-local VERSION = "0.4.1-live-import-picker"
+local VERSION = "0.4.1-favorite-management"
 local FRAME_BUDGET = 0.004       -- seconds of work per game frame
 local CONFIRM_SECONDS = 20
 local ANALYSE_DELAY = 0.25       -- settings and ticks are applied after this pause
@@ -102,7 +102,7 @@ local function withdraw_confirm()
         state.confirm = nil
         state.notice = T("notice_list_changed")
     end
-    if state.star_confirm and state.star_confirm.kind == "import_keep" then state.star_confirm = nil end
+    if state.star_confirm and state.star_confirm.path then state.star_confirm = nil end
 end
 
 local function log_error(message)
@@ -564,9 +564,11 @@ local function sell_job(confirm)
     state.stale = true
 end
 
--- Sets (want = true) or removes the favorite star of exactly the keys of a confirmation.
+-- Applies the confirmed star changes. A replacement verifies every target before removing other stars.
 local function star_job(job)
-    local run = { kind = job.kind, want = job.want, total = #job.keys, done = 0, changed = 0, skipped = {} }
+    local add_count = #job.keys
+    local run = { kind = job.kind, path = job.path, want = job.want, total = add_count + #(job.remove_keys or {}),
+        done = 0, changed = 0, added = 0, removed = 0, skipped = {} }
     state.star_run = run
     local ctx, reason = game.begin_star()
     if not ctx then error(reason, 0) end
@@ -576,7 +578,14 @@ local function star_job(job)
             run.stopped = T("notice_list_changed")
             return
         end
-        for _, key in ipairs(job.keys) do
+        for i = 1, run.total do
+            local first_batch = i <= add_count
+            if i == add_count + 1 and #run.skipped > 0 then
+                run.stopped = T("star_replace_incomplete")
+                return
+            end
+            local key = first_batch and job.keys[i] or job.remove_keys[i - add_count]
+            local want = first_batch and job.want
             if state.stop_requested then
                 run.stopped = T("stop_by_you")
                 return
@@ -591,13 +600,19 @@ local function star_job(job)
                 return
             end
             local charm = scan.by_key[key]
-            local result = game.set_favorite(ctx, charm, job.want)
+            local result = game.set_favorite(ctx, charm, want)
             run.done = run.done + 1
             if result.done then
                 run.changed = run.changed + 1
-                if job.want then stars.add(state.stars, charm) else stars.forget(state.stars, key) end
+                if want then
+                    run.added = run.added + 1
+                    stars.add(state.stars, charm)
+                else
+                    run.removed = run.removed + 1
+                    stars.forget(state.stars, key)
+                end
             elseif result.already then
-                if not job.want then stars.forget(state.stars, key) end
+                if not want then stars.forget(state.stars, key) end
             elseif result.fatal then
                 run.stopped = result.reason
                 log_error(result.reason)
@@ -737,7 +752,7 @@ local function prepare_sale(scan, chosen, trigger)
     }
 end
 
-local function read_import_job(mode, language, path)
+local function read_import_job(mode, language, path, source_kind)
     local csv_path = "BulkSell/" .. mode .. ".csv"
     local txt_path = "BulkSell/" .. mode .. ".txt"
     if type(fs) ~= "table" or type(fs.read) ~= "function" then
@@ -748,7 +763,7 @@ local function read_import_job(mode, language, path)
     if path then
         local kind
         kind, format = list_import.file_kind(path)
-        if kind ~= mode then
+        if kind ~= (source_kind or mode) then
             state.import_result = { error = T("import_invalid_file") }
             return
         end
@@ -834,22 +849,31 @@ local actions = {
         state.import_files = list_import.discover() or false
         state.import_result = nil
     end,
-    open_import = function(mode, language, path)
+    open_import = function(mode, language, path, source_kind)
         if (mode ~= "keep" and mode ~= "sell") or state.job or state.confirm or state.star_confirm
             or state.menu_reason then return end
         state.import_result = nil
         local selected = EXPORT_LANGUAGES[language] or EXPORT_LANGUAGES[1]
-        start("import", function() read_import_job(mode, selected[2], path) end)
+        start("import", function() read_import_job(mode, selected[2], path, source_kind) end)
     end,
-    apply_import = function()
+    apply_import = function(operation)
         local plan, scan = state.import_result, state.scan
-        if not plan or not plan.keys or #plan.keys == 0 or not scan or plan.revision ~= scan.revision
+        if not plan or not plan.keys or not scan or plan.revision ~= scan.revision
             or state.stale or state.analyse_at or state.job or state.confirm or state.star_confirm
             or state.block_reason or state.menu_reason then return end
         if plan.mode == "keep" then
             if not state.stars or state.stars.blocked then return end
-            state.star_confirm = { kind = "import_keep", keys = plan.keys, want = true, revision = scan.revision, path = plan.path }
-        elseif #plan.missing == 0 then
+            local kind, keys, want, remove_keys = "import_keep", plan.keys, true, nil
+            if operation == "remove" then
+                kind, keys, want = "import_remove", plan.starred, false
+            elseif operation == "replace" then
+                if #plan.missing > 0 or #plan.matched == 0 or (#plan.keys == 0 and #plan.outside == 0) then return end
+                kind, keys, remove_keys = "import_replace", plan.matched, plan.outside
+            end
+            if #keys == 0 then return end
+            state.star_confirm = { kind = kind, keys = keys, want = want, remove_keys = remove_keys,
+                added_count = #plan.keys, missing_count = #plan.missing, revision = scan.revision, path = plan.path }
+        elseif #plan.keys > 0 and #plan.missing == 0 then
             start("import_review", function() review_import_sale(scan, plan) end)
         end
     end,
@@ -907,14 +931,16 @@ local actions = {
     -- stars Bulk Sell added). Nothing happens before confirm_star.
     request_star = function(kind)
         local scan = state.scan
-        if not scan or state.job or state.stale or not state.stars or state.stars.blocked then return end
-        local keys, want = {}, kind ~= "remove"
+        if not scan or state.job or state.stale or state.confirm or state.star_confirm or state.analyse_at
+            or state.block_reason or state.menu_reason or not state.stars or state.stars.blocked then return end
+        local keys, want = {}, kind ~= "remove" and kind ~= "remove_all"
         if kind == "remove" then
             for i, charm in ipairs(stars.removable(state.stars, scan.charms)) do keys[i] = charm.key end
         else
             for _, charm in ipairs(scan.charms) do
                 local v = scan.verdicts[charm.key]
-                if v.action == "keep" and not charm.favorite and (kind == "kept" or v.reason == "picked") then
+                local add = want and v.action == "keep" and not charm.favorite and (kind == "kept" or v.reason == "picked")
+                if add or (kind == "remove_all" and charm.favorite) then
                     keys[#keys + 1] = charm.key
                 end
             end
@@ -926,7 +952,7 @@ local actions = {
         local job = state.star_confirm
         state.star_confirm = nil
         if not job or state.job or state.block_reason or state.stale or not state.scan or state.scan.revision ~= job.revision then return end
-        if job.kind == "import_keep" and (state.analyse_at or state.confirm) then return end
+        if state.analyse_at or state.confirm or state.menu_reason then return end
         state.stop_requested = false
         start("star", function() star_job(job) end)
     end,

@@ -1265,6 +1265,67 @@ eq(at(12).values.category, 2, "existing Sell pick was not sold")
 eq(T.state.picks.entries[12].action, "sell", "existing Sell pick stays marked")
 eq(at(13).values.FreeVal4, 1, "imported favorite stayed starred")
 
+-- File-scoped removal and replacement also work with manually starred copies.
+new_talisman(10, 190, { 1009, 1011, 0, 0 })
+at(10).values.FreeVal4 = 1
+rescan()
+T.actions.open_import("keep", nil, "BulkSell/import/KEEP-182.TXT")
+frames()
+eq(#T.state.import_result.keys, 0, "file is already starred")
+env.draw({ "Unfavorite matches from this file (1)...##BulkSellImportRemove" })
+eq(T.state.star_confirm.kind, "import_remove", "unfavorite preview comes from the file")
+eq(at(13).values.FreeVal4, 1, "opening preview does not unstar")
+env.draw({ "Yes##BulkSellImportYes" })
+frames()
+eq(at(13).values.FreeVal4, 0, "unfavorite selected file")
+eq(at(10).values.FreeVal4, 1, "other favorites remain")
+
+env.raw["BulkSell/import/keep-missing.txt"] = keep .. "Skill999,1,,0,,0,0,0,0,0,0,0\n"
+-- WikiDB output has a trailing newline.
+T.actions.open_import("keep", nil, "BulkSell/import/keep-missing.txt")
+frames()
+eq(#T.state.import_result.missing, 1, "one missing file row")
+T.actions.apply_import("replace")
+eq(T.state.star_confirm, nil, "partial matching cannot replace favorites")
+
+T.actions.open_import("keep", nil, "BulkSell/import/KEEP-182.TXT")
+frames()
+T.actions.apply_import("replace")
+local replace = T.state.star_confirm
+eq(replace.kind, "import_replace", "replacement has its own confirmation")
+eq(replace.added_count, 1, "preview counts new stars")
+assert(#replace.remove_keys >= 1, "preview counts expiration of outside stars")
+local previous_star = at(13).values.FreeVal4
+local previous_type = at(13).values.FreeVal0
+at(13).values.FreeVal0 = 191
+T.actions.confirm_star()
+frames()
+eq(at(10).values.FreeVal4, 1, "a changed target prevents removing outside stars")
+eq(at(13).values.FreeVal4, previous_star, "a changed target is not starred")
+at(13).values.FreeVal0 = previous_type
+rescan()
+
+-- A Sell-named file can be opened for favorite management as well.
+env.raw["BulkSell/import/sell-favorites.txt"] = keep
+T.actions.open_import("keep", nil, "BulkSell/import/sell-favorites.txt", "sell")
+frames()
+T.actions.apply_import("replace")
+T.actions.confirm_star()
+frames()
+eq(at(13).values.FreeVal4, 1, "replacement stars file matches")
+eq(at(10).values.FreeVal4, 0, "replacement unstars other favorites")
+eq(at(12).values.category, 2, "favorite operations never sell")
+eq(T.state.picks.entries[12].action, "sell", "manual sale picks survive favorite changes")
+at(10).values.FreeVal4 = 1
+rescan()
+
+T.actions.request_star("remove_all")
+eq(#T.state.star_confirm.keys, 2, "clear all includes manual and imported favorites")
+env.draw({ "Yes##BulkSellStarYes" })
+frames()
+eq(at(13).values.FreeVal4, 0, "clear all removes imported favorites")
+eq(at(10).values.FreeVal4, 0, "clear all removes manual favorites")
+
 eq(env.load_file_calls, 0, "no json.load_file, so no '[JSON] Failed to load file' log lines")
 
 local expected_errors = { "Zenny changed by 0", "sale price does not match", "does not match the plan",

@@ -90,6 +90,17 @@ local EN = {
     import_row = "Invalid talisman at line %d.",
     import_limit = "The list has more than 10,000 rows.",
     import_empty = "No talismans in the file.",
+    star_remove_all_button = "Unfavorite all talismans (%d)...",
+    star_confirm_remove_all = "Remove all %d favorite stars, including those set in game?",
+    import_remove_stars = "Unfavorite matches from this file (%d)...",
+    import_replace_stars = "Favorite only this file (add %d, remove %d)...",
+    import_for_favorites = "Read for favorites",
+    import_replace_unmatched = "Match every line before replacing favorites.",
+    star_confirm_import_remove = "Remove the favorite stars from %d matching talismans?",
+    star_confirm_import_replace = "Add %d favorite stars from this file and remove %d outside it?",
+    star_confirm_missing = "%d unmatched lines will be skipped.",
+    star_replace_result = "Added %d favorite stars and removed %d.",
+    star_replace_incomplete = "A target changed while checking favorites. No outside stars were removed.",
     star_confirm_import_keep = "Star %d talismans from the imported Keep list?",
 
     -- Keep option
